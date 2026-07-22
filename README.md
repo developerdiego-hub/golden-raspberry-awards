@@ -24,7 +24,7 @@ A API estará disponível em `http://localhost:8090`.
 
 Para obter o intervalo entre prêmios dos produtores, acesse:
 
-`GET /api/producers/intervals`
+`GET /api/awards/intervals`
 
 ### Exemplo de Resposta
 ```json

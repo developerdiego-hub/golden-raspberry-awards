@@ -26,7 +26,7 @@ public class DataLoaderService implements CommandLineRunner {
 
     private final MovieRepository repository;
 
-    public DataLoaderService(MovieRepository repository) {
+    public DataLoaderService(final MovieRepository repository) {
         this.repository = repository;
     }
 
@@ -40,12 +40,12 @@ public class DataLoaderService implements CommandLineRunner {
         log.info("Cleaning database and starting data load from: {}", CSV_FILE_PATH);
         repository.deleteAll();
 
-        ClassPathResource resource = new ClassPathResource(CSV_FILE_PATH);
+        final ClassPathResource resource = new ClassPathResource(CSV_FILE_PATH);
 
-        try (BufferedReader reader = new BufferedReader(
+        try (final BufferedReader reader = new BufferedReader(
                 new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8))) {
 
-            List<Movie> movies = reader.lines()
+            final List<Movie> movies = reader.lines()
                     .skip(1)
                     .map(this::parseLineToMovie)
                     .filter(Objects::nonNull)
@@ -60,25 +60,25 @@ public class DataLoaderService implements CommandLineRunner {
         }
     }
 
-    private Movie parseLineToMovie(String line) {
+    private Movie parseLineToMovie(final String line) {
         if (line == null || line.isBlank()) {
             return null;
         }
 
-        String[] columns = line.split(CSV_DELIMITER, -1);
+        final String[] columns = line.split(CSV_DELIMITER, -1);
 
         if (columns.length < 4) {
             return null;
         }
 
         try {
-            Movie movie = new Movie();
+            final Movie movie = new Movie();
             movie.setReleaseYear(Integer.parseInt(columns[0].trim()));
             movie.setTitle(columns[1].trim());
             movie.setStudios(columns[2].trim());
             movie.setProducers(columns[3].trim());
 
-            boolean isWinner = columns.length > 4 && "yes".equalsIgnoreCase(columns[4].trim());
+            final boolean isWinner = columns.length > 4 && "yes".equalsIgnoreCase(columns[4].trim());
             movie.setWinner(isWinner);
 
             return movie;

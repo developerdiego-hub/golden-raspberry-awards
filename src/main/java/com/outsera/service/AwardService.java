@@ -9,99 +9,106 @@ import com.outsera.repository.MovieRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 @Service
 public class AwardService {
 
     private final MovieRepository repository;
 
-    public AwardService(MovieRepository repository) {
+    public AwardService(final MovieRepository repository) {
         this.repository = repository;
     }
 
     public IntervalResponseDto getProducerWinIntervals() {
-        List<Movie> winningMovies = repository.findByWinnerTrueOrderByReleaseYearAsc();
+        final List<Movie> winningMovies = repository.findByWinnerTrueOrderByReleaseYearAsc();
 
         if (winningMovies.isEmpty()) {
             throw new NoDataFoundException("No winning film was found in the database.");
         }
 
         try {
-            Map<String, List<Integer>> producerWins = groupWinsByProducer(winningMovies);
-            List<ProducerIntervalDto> allIntervals = calculateAllIntervals(producerWins);
-
-            if (allIntervals.isEmpty()) {
-                return new IntervalResponseDto(List.of(), List.of());
-            }
-
-            return buildIntervalResponse(allIntervals);
-
+            return calculateIntervalsInSinglePass(winningMovies);
         } catch (Exception e) {
             throw new DataProcessingException("Failed to process prize ranges due to inconsistent data.", e);
         }
     }
 
-    private Map<String, List<Integer>> groupWinsByProducer(List<Movie> movies) {
-        Map<String, List<Integer>> producerWins = new HashMap<>();
+    private IntervalResponseDto calculateIntervalsInSinglePass(final List<Movie> movies) {
+        final Map<String, Integer> lastWinMap = new HashMap<>();
 
-        for (Movie movie : movies) {
-            parseProducers(movie.getProducers()).forEach(producer ->
-                    producerWins.computeIfAbsent(producer, k -> new ArrayList<>())
-                            .add(movie.getReleaseYear())
-            );
+        int minInterval = Integer.MAX_VALUE;
+        int maxInterval = Integer.MIN_VALUE;
+
+        final List<ProducerIntervalDto> minList = new ArrayList<>();
+        final List<ProducerIntervalDto> maxList = new ArrayList<>();
+
+        for (final Movie movie : movies) {
+            final int currentYear = movie.getReleaseYear();
+            final List<String> producers = parseProducers(movie.getProducers());
+
+            for (final String producer : producers) {
+                final Integer previousYear = lastWinMap.get(producer);
+
+                if (previousYear != null) {
+                    final int interval = currentYear - previousYear;
+
+                    if (interval > 0) {
+                        final ProducerIntervalDto dto = new ProducerIntervalDto(producer, interval, previousYear, currentYear);
+
+                        if (interval < minInterval) {
+                            minInterval = interval;
+                            minList.clear();
+                        }
+
+                        if (interval == minInterval) {
+                            minList.add(dto);
+                        }
+
+                        if (interval > maxInterval) {
+                            maxInterval = interval;
+                            maxList.clear();
+                        }
+
+                        if (interval == maxInterval) {
+                            maxList.add(dto);
+                        }
+                    }
+                }
+
+                lastWinMap.put(producer, currentYear);
+            }
         }
-        return producerWins;
+
+        minList.sort(Comparator.comparing(ProducerIntervalDto::producer));
+        maxList.sort(Comparator.comparing(ProducerIntervalDto::producer));
+
+        return new IntervalResponseDto(
+                minList.isEmpty() ? List.of() : minList,
+                maxList.isEmpty() ? List.of() : maxList
+        );
     }
 
-    private List<String> parseProducers(String producersField) {
+    private List<String> parseProducers(final String producersField) {
         if (producersField == null || producersField.isBlank()) {
             return List.of();
         }
 
-        return Arrays.stream(producersField.replace(", and ", ", ").replace(" and ", ", ").split(","))
-                .map(String::trim)
-                .filter(name -> !name.isEmpty())
-                .toList();
-    }
+        final String[] split = producersField.replace(", and ", ", ")
+                .replace(" and ", ", ")
+                .split(",");
 
-    private List<ProducerIntervalDto> calculateAllIntervals(Map<String, List<Integer>> producerWins) {
-        return producerWins.entrySet().stream()
-                .filter(entry -> entry.getValue().size() > 1)
-                .flatMap(entry -> {
-                    String producer = entry.getKey();
-                    List<Integer> sortedYears = entry.getValue().stream().distinct().sorted().toList();
+        final List<String> validProducers = new ArrayList<>();
+        for (final String name : split) {
+            final String trimmed = name.trim();
 
-                    return IntStream.range(1, sortedYears.size())
-                            .mapToObj(i -> {
-                                int prevWin = sortedYears.get(i - 1);
-                                int currentWin = sortedYears.get(i);
-                                return new ProducerIntervalDto(producer, currentWin - prevWin, prevWin, currentWin);
-                            });
-                })
-                .filter(dto -> dto.interval() > 0)
-                .toList();
-    }
-
-    private IntervalResponseDto buildIntervalResponse(List<ProducerIntervalDto> intervals) {
-        int minInterval = intervals.stream().mapToInt(ProducerIntervalDto::interval).min().orElse(0);
-        int maxInterval = intervals.stream().mapToInt(ProducerIntervalDto::interval).max().orElse(0);
-
-        List<ProducerIntervalDto> minList = intervals.stream()
-                .filter(i -> i.interval() == minInterval)
-                .sorted(Comparator.comparing(ProducerIntervalDto::producer))
-                .toList();
-
-        List<ProducerIntervalDto> maxList = intervals.stream()
-                .filter(i -> i.interval() == maxInterval)
-                .sorted(Comparator.comparing(ProducerIntervalDto::producer))
-                .toList();
-
-        return new IntervalResponseDto(minList, maxList);
+            if (!trimmed.isEmpty()) {
+                validProducers.add(trimmed);
+            }
+        }
+        return validProducers;
     }
 }
